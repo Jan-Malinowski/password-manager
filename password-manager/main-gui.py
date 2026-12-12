@@ -3,7 +3,7 @@ import os
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QThread, Signal
+from PySide6.QtCore import Qt, QThread, Signal, QTimer
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
     QApplication,
@@ -680,10 +680,16 @@ class LoginPage(QWidget):
 class VaultPage(QWidget):
     locked = Signal()
     theme_toggled = Signal()
+    clipboard_clear_time_ms=30000
 
     def __init__(self, vault_service: VaultService):
         super().__init__()
         self.vault_service = vault_service
+
+        self._last_copied_text: str | None = None
+        self._clipboard_timer = QTimer(self)
+        self._clipboard_timer.setSingleShot(True)
+        self._clipboard_timer.timeout.connect(self.clear_clipboard)
 
         main_layout = QVBoxLayout(self)
         main_layout.setContentsMargins(28, 22, 28, 24)
@@ -772,20 +778,33 @@ class VaultPage(QWidget):
     def update_theme_button(self, mode: str) -> None:
         self.theme_btn.setText("☀ Tryb jasny" if mode == "dark" else "🌙 Tryb ciemny")
 
-    def render_entries(self, entries: list[dict] | None = None) -> None:
+    def render_entries(self, entries: list[tuple[int,dict]] | None = None) -> None:
         while self.cards_layout.count():
             item = self.cards_layout.takeAt(0)
             widget = item.widget()
             if widget is not None:
                 widget.deleteLater()
 
-        display_entries = self.vault_service.vault if entries is None else entries
-        self.count_label.setText(f"({len(self.vault_service.vault)})")
+        is_filtered = entries is not None
+        indexed_entries = (
+            list(enumerate(self.vault_service.vault))
+            if entries is None
+            else entries
+        )
 
-        if not display_entries:
-            empty_label = QLabel(
-                "Sejf jest pusty. Kliknij „+ Dodaj hasło”, aby zapisać pierwszy wpis."
+        total_count = len(self.vault_service.vault)
+        if is_filtered:
+            self.count_label.setText(f"({len(indexed_entries)}/{total_count})")
+        else:
+            self.count_label.setText(f"({total_count})")
+
+        if not indexed_entries:
+            message = (
+                "Brak wpisów pasujących do wyszukiwania."
+                if is_filtered and total_count > 0
+                else "Sejf jest pusty. Kliknij „+ Dodaj hasło”, aby zapisać pierwszy wpis."
             )
+            empty_label = QLabel(message)
             empty_label.setObjectName("MutedLabel")
             empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
             empty_label.setSizePolicy(
@@ -795,8 +814,8 @@ class VaultPage(QWidget):
             self.cards_layout.addWidget(empty_label)
             return
 
-        for idx, entry in enumerate(display_entries):
-            card = PasswordCard(idx, entry)
+        for orig_idx, entry in indexed_entries:
+            card = PasswordCard(orig_idx, entry)
             card.copy_requested.connect(self.copy_to_clipboard)
             card.edit_requested.connect(self.edit_password_entry)
             self.cards_layout.addWidget(card)
@@ -804,12 +823,39 @@ class VaultPage(QWidget):
 
     # TODO placeholdery
     def search_entries(self, query: str) -> None:
-        # TODO (Wyszukiwanie): przefiltrować self.vault_service.vault i wywołać self.render_entries(wyniki)
-        pass
+        normalized_query = query.strip().lower()
+
+        if not normalized_query:
+            self.render_entries()
+            return
+
+        results = [
+            (idx, entry)
+            for idx, entry in enumerate(self.vault_service.vault)
+            if normalized_query in (entry.get("service") or "").lower()
+            or normalized_query in (entry.get("login") or "").lower()
+        ]
+        self.render_entries(results)
 
     def copy_to_clipboard(self, text: str) -> None:
-        # TODO (Schowek systemowy): skopiować `text` do schowka (opcjonalnie z timerem czyszczącym)
-        pass
+        if not text:
+            return
+
+        clipboard = QApplication.clipboard()
+        if clipboard is None:
+            return
+
+        clipboard.setText(text)
+        self._last_copied_text = text
+        self._clipboard_timer.start(self.clipboard_clear_time_ms)
+
+    def clear_clipboard(self) -> None:
+        self._clipboard_timer.stop()
+        clipboard = QApplication.clipboard()
+        if clipboard is not None and self._last_copied_text is not None:
+            if clipboard.text() == self._last_copied_text:
+                clipboard.clear()
+        self._last_copied_text = None
 
     def open_password_generator(self) -> None:
         # TODO (Generowanie silnego hasła): otworzyć okno generatora lub wygenerować silne hasło
@@ -828,6 +874,7 @@ class VaultPage(QWidget):
             self.render_entries()
 
     def _handle_lock(self) -> None:
+        self.clear_clipboard()
         self.search_input.clear()
         self.vault_service.lock()
         self.locked.emit()
@@ -880,6 +927,7 @@ class MainWindow(QMainWindow):
         self.vault_page.update_theme_button(self.theme_mode)
 
     def closeEvent(self, event) -> None:
+        self.vault_page.clear_clipboard()
         if self.vault_service.is_unlocked:
             self.vault_service.save_vault()
             self.vault_service.lock()
