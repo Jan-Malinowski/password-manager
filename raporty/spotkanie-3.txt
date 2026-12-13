@@ -1,0 +1,13 @@
+Notatka ze spotkania nr. 3
+
+Projekt: Menedżer haseł z lokalną bazą
+
+Data: 5.12.2026
+
+Co zrobiono:
+-wprowadzono poprawki do planu projektu
+-ustalono, że zadania z 4 etapu pojektu powinny być zrobione do następnego spotkania tzn. 16.12.2026
+
+Przyszłe zadania:
+-zmiana sposobu zapisywania bazy - najpierw do tymczasowego pliku, później zamiana z oryginałem - aby uniknąć utraty danych podczas zapisywania
+-wprowadzenie zapisywania kopii zapasowych pliku z hasłami przed każdym zapisem danych (łącznie 3-5 kopii)
