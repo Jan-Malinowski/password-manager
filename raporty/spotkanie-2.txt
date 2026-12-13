@@ -1,4 +1,8 @@
-Notatka ze spotkania 2:
+Notatka ze spotkania nr. 2
+
+Projekt: Menedżer haseł z lokalną bazą
+
+Data: 18.11.2026
 
 Co zrobiono:
 - Doprecyzowano plan projektu
