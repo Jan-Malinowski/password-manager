@@ -99,8 +99,8 @@ Głównym założeniem i wyzwaniem projektu jest własnoręczna implementacja me
 
 **Etap 4: Interfejs użytkownika i funkcje**
 
-* **Wiktor Leszczyński:** Budowa ekranu początkowego (prośba o Master Password), ekranu inicjalizacji nowej bazy i połączenie tego z funkcją PBKDF2.
+* **Jan Malinowski:** Budowa ekranu początkowego (prośba o Master Password), ekranu inicjalizacji nowej bazy i połączenie tego z funkcją PBKDF2.
 
 * **Antoni Łukasiewicz:** Zaprojektowanie głównego widoku menedżera (tabela z hasłami), mechanizm wyszukiwania oraz bezpieczne operacje na schowku systemowym.
 
-* **Jan Malinowski:** Stworzenie formularzy dodawania/edycji nowego wpisu oraz zakodowanie własnego generatora silnych haseł (losowanie z puli znaków).
+* **Wiktor Leszczyński:** Stworzenie formularzy dodawania/edycji nowego wpisu oraz zakodowanie własnego generatora silnych haseł (losowanie z puli znaków).
