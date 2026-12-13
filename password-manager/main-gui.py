@@ -1,6 +1,8 @@
 import json
 import os
+import secrets
 import sys
+import string
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QThread, Signal, QTimer
@@ -13,6 +15,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMainWindow,
+    QMessageBox,
     QProgressBar,
     QPushButton,
     QScrollArea,
@@ -34,6 +37,23 @@ from modol_krypto import Modol_Krypto
 
 APP_PATH = Path(__file__).parent.resolve()
 DB_FILE = "passwords.json"
+
+
+def generate_strong_password() -> str:
+    character_groups = (
+        string.ascii_lowercase,
+        string.ascii_uppercase,
+        string.digits,
+        string.punctuation,
+    )
+    password_characters = [secrets.choice(group) for group in character_groups]
+    all_characters = "".join(character_groups)
+    password_characters.extend(
+        secrets.choice(all_characters) for _ in range(16)
+    )
+    secrets.SystemRandom().shuffle(password_characters)
+    return "".join(password_characters)
+
 
 # Style ciemny i jasny z zoltymi akcentami
 THEMES = {
@@ -310,8 +330,22 @@ class VaultService:
         self.save_vault()
 
     def edit_entry(self, index: int, service: str, login: str, password: str) -> None:
-        # TODO (Edytowanie hasła): zaktualizować wpis pod `index` i zapisać bazę (save_vault)
-        pass
+        if not 0 <= index < len(self.vault):
+            raise IndexError("Nieprawidłowy indeks wpisu w sejfie.")
+
+        self.vault[index] = {
+            "service": service,
+            "login": login,
+            "password": password,
+        }
+        self.save_vault()
+
+    def delete_entry(self, index: int) -> None:
+        if not 0 <= index < len(self.vault):
+            raise IndexError("Nieprawidłowy indeks wpisu w sejfie.")
+
+        del self.vault[index]
+        self.save_vault()
 
     def lock(self) -> None:
         self.key = None
@@ -346,6 +380,7 @@ class CryptoWorker(QThread):
 
 class PasswordCard(QFrame):
     edit_requested = Signal(int, dict)
+    delete_requested = Signal(int)
     copy_requested = Signal(str)
 
     def __init__(self, index: int, entry: dict):
@@ -417,10 +452,18 @@ class PasswordCard(QFrame):
             lambda: self.edit_requested.emit(self.index, self.entry)
         )
 
+        self.delete_btn = QPushButton("Usuń")
+        self.delete_btn.setObjectName("GhostButton")
+        self.delete_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.delete_btn.clicked.connect(
+            lambda: self.delete_requested.emit(self.index)
+        )
+
         layout.addWidget(self.toggle_btn)
         layout.addWidget(self.copy_login_btn)
         layout.addWidget(self.copy_pass_btn)
         layout.addWidget(self.edit_btn)
+        layout.addWidget(self.delete_btn)
 
     def _toggle_password(self) -> None:
         self.is_revealed = not self.is_revealed
@@ -433,16 +476,18 @@ class PasswordCard(QFrame):
 
 
 class AddPasswordDialog(QDialog):
-    def __init__(self, parent: QWidget | None = None):
+    def __init__(self, parent: QWidget | None = None, entry: dict | None = None):
         super().__init__(parent)
-        self.setWindowTitle("Dodaj nowe hasło")
-        self.setFixedWidth(440)
+        self.setWindowTitle("Edytuj hasło" if entry is not None else "Dodaj nowe hasło")
+        self.setFixedWidth(500)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(24, 24, 24, 24)
         layout.setSpacing(12)
 
-        title = QLabel("Nowy wpis w sejfie")
+        title = QLabel(
+            "Edytuj wpis w sejfie" if entry is not None else "Nowy wpis w sejfie"
+        )
         title_font = QFont()
         title_font.setPointSize(14)
         title_font.setBold(True)
@@ -457,7 +502,7 @@ class AddPasswordDialog(QDialog):
 
         # Pole hasła + przycisk generatora
         pass_row = QHBoxLayout()
-        pass_row.setSpacing(8)
+        pass_row.setSpacing(12)
 
         self.password_input = QLineEdit()
         self.password_input.setPlaceholderText("Hasło")
@@ -465,11 +510,19 @@ class AddPasswordDialog(QDialog):
 
         self.generate_btn = QPushButton("Generuj")
         self.generate_btn.setObjectName("SecondaryButton")
+        self.generate_btn.setMinimumWidth(88)
         self.generate_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.generate_btn.clicked.connect(self.generate_strong_password)
 
+        self.show_password_btn = QPushButton("Pokaż")
+        self.show_password_btn.setObjectName("SecondaryButton")
+        self.show_password_btn.setMinimumWidth(84)
+        self.show_password_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.show_password_btn.clicked.connect(self.toggle_password_visibility)
+
         pass_row.addWidget(self.password_input, stretch=1)
         pass_row.addWidget(self.generate_btn)
+        pass_row.addWidget(self.show_password_btn)
 
         self.error_label = QLabel("")
         self.error_label.setObjectName("ErrorLabel")
@@ -478,6 +531,11 @@ class AddPasswordDialog(QDialog):
         layout.addWidget(self.login_input)
         layout.addLayout(pass_row)
         layout.addWidget(self.error_label)
+
+        if entry is not None:
+            self.service_input.setText(entry.get("service", ""))
+            self.login_input.setText(entry.get("login", ""))
+            self.password_input.setText(entry.get("password", ""))
 
         btn_row = QHBoxLayout()
         cancel_btn = QPushButton("Anuluj")
@@ -493,8 +551,14 @@ class AddPasswordDialog(QDialog):
         layout.addLayout(btn_row)
 
     def generate_strong_password(self) -> None:
-        # TODO (Generowanie silnego hasła): wygenerować hasło i wpisać do self.password_input
-        pass
+        self.password_input.setText(generate_strong_password())
+
+    def toggle_password_visibility(self) -> None:
+        is_hidden = self.password_input.echoMode() == QLineEdit.EchoMode.Password
+        self.password_input.setEchoMode(
+            QLineEdit.EchoMode.Normal if is_hidden else QLineEdit.EchoMode.Password
+        )
+        self.show_password_btn.setText("Ukryj" if is_hidden else "Pokaż")
 
     def _validate_and_accept(self) -> None:
         if not self.service_input.text().strip() or not self.password_input.text():
@@ -732,7 +796,7 @@ class VaultPage(QWidget):
         header.addWidget(lock_btn)
         main_layout.addLayout(header)
 
-        # Pasek narzędzi: wyszukiwanie, generator haseł, dodawanie
+        # Pasek narzędzi: wyszukiwanie i dodawanie
         toolbar = QHBoxLayout()
         toolbar.setSpacing(10)
 
@@ -745,11 +809,6 @@ class VaultPage(QWidget):
         search_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         search_btn.clicked.connect(lambda: self.search_entries(self.search_input.text()))
 
-        generator_btn = QPushButton("Generator haseł")
-        generator_btn.setObjectName("SecondaryButton")
-        generator_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        generator_btn.clicked.connect(self.open_password_generator)
-
         add_btn = QPushButton("+ Dodaj hasło")
         add_btn.setObjectName("PrimaryButton")
         add_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -757,7 +816,6 @@ class VaultPage(QWidget):
 
         toolbar.addWidget(self.search_input, stretch=1)
         toolbar.addWidget(search_btn)
-        toolbar.addWidget(generator_btn)
         toolbar.addWidget(add_btn)
         main_layout.addLayout(toolbar)
 
@@ -818,6 +876,7 @@ class VaultPage(QWidget):
             card = PasswordCard(orig_idx, entry)
             card.copy_requested.connect(self.copy_to_clipboard)
             card.edit_requested.connect(self.edit_password_entry)
+            card.delete_requested.connect(self.delete_password_entry)
             self.cards_layout.addWidget(card)
 
 
@@ -857,14 +916,36 @@ class VaultPage(QWidget):
                 clipboard.clear()
         self._last_copied_text = None
 
-    def open_password_generator(self) -> None:
-        # TODO (Generowanie silnego hasła): otworzyć okno generatora lub wygenerować silne hasło
-        pass
-
     def edit_password_entry(self, index: int, entry: dict) -> None:
-        # TODO (Edytowanie hasła): otworzyć dialog edycji, wywołać self.vault_service.edit_entry(...) i odświeżyć listę
-        pass
+        dialog = AddPasswordDialog(self, entry)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            service, login, password = dialog.get_data()
+            self.vault_service.edit_entry(index, service, login, password)
+            self.search_entries(self.search_input.text())
 
+    def delete_password_entry(self, index: int) -> None:
+        confirm_dialog = QMessageBox(self)
+        confirm_dialog.setWindowTitle("Potwierdź usunięcie")
+        confirm_dialog.setIcon(QMessageBox.Icon.Warning)
+        confirm_dialog.setText("Czy na pewno chcesz usunąć to hasło?")
+        delete_button = confirm_dialog.addButton(
+            "Usuń", QMessageBox.ButtonRole.AcceptRole
+        )
+        cancel_button = confirm_dialog.addButton(
+            "Anuluj", QMessageBox.ButtonRole.RejectRole
+        )
+        confirm_dialog.setDefaultButton(cancel_button)
+
+        screen_geometry = self.screen().availableGeometry()
+        confirm_dialog.adjustSize()
+        confirm_dialog.move(
+            screen_geometry.center() - confirm_dialog.rect().center()
+        )
+        confirm_dialog.exec()
+
+        if confirm_dialog.clickedButton() is delete_button:
+            self.vault_service.delete_entry(index)
+            self.search_entries(self.search_input.text())
 
     def _handle_add(self) -> None:
         dialog = AddPasswordDialog(self)
