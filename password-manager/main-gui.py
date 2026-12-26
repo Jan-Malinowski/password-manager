@@ -31,6 +31,7 @@ from database_control import (
     load_database,
     save_database,
     serialize_data,
+    create_backup,
 )
 from encode_decode_base64 import decode_from_base64, encode_to_base64
 from modol_krypto import Modol_Krypto
@@ -255,6 +256,7 @@ class VaultService:
         self.key: bytes | None = None
         self.vault: list[dict] = []
         self.is_unlocked = False
+        self.was_modified = False
 
     def has_existing_vault(self) -> bool:
         if not os.path.exists(self.db_file):
@@ -305,9 +307,9 @@ class VaultService:
         self.vault = vault
         self.is_unlocked = True
 
-    def save_vault(self) -> None:
+    def save_vault(self) -> bool:
         if not self.is_unlocked or self.key is None or self.salt is None:
-            return
+            return False
 
         new_iv = self.crypto.generate_salt(16)
         cipher = AES256CBC(self.key, new_iv)
@@ -323,11 +325,15 @@ class VaultService:
             },
             "ciphertext": encode_to_base64(new_ciphertext),
         }
-        save_database(self.db_file, output_data)
+        return save_database(self.db_file, output_data)
+
+    def create_backup(self) -> None:
+        create_backup(self.db_file)
 
     def add_entry(self, service: str, login: str, password: str) -> None:
         self.vault.append({"service": service, "login": login, "password": password})
-        self.save_vault()
+        if self.save_vault():
+            self.was_modified = True
 
     def edit_entry(self, index: int, service: str, login: str, password: str) -> None:
         if not 0 <= index < len(self.vault):
@@ -338,14 +344,16 @@ class VaultService:
             "login": login,
             "password": password,
         }
-        self.save_vault()
+        if self.save_vault():
+            self.was_modified = True
 
     def delete_entry(self, index: int) -> None:
         if not 0 <= index < len(self.vault):
             raise IndexError("Nieprawidłowy indeks wpisu w sejfie.")
 
         del self.vault[index]
-        self.save_vault()
+        if self.save_vault():
+            self.was_modified = True
 
     def lock(self) -> None:
         self.key = None
@@ -1009,8 +1017,14 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event) -> None:
         self.vault_page.clear_clipboard()
+        if self.vault_service.was_modified:
+            try:
+                self.vault_service.create_backup()
+                self.vault_service.was_modified = False
+            except OSError:
+                pass
+            
         if self.vault_service.is_unlocked:
-            self.vault_service.save_vault()
             self.vault_service.lock()
         super().closeEvent(event)
 
