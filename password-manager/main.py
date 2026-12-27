@@ -4,7 +4,7 @@ import getpass
 from aes256_cbc import AES256CBC
 from modol_krypto import Modol_Krypto
 from encode_decode_base64 import encode_to_base64, decode_from_base64
-from database_control import save_database, load_database, deserialize_data, serialize_data
+from database_control import save_database, load_database, deserialize_data, serialize_data, create_backup
 
 DB_FILE = "passwords.json"
 
@@ -23,6 +23,7 @@ def main():
             exit(1)
     # wczytanie bazy hasel
     db_data = load_database(DB_FILE)
+    was_modified = False
 
     #brak bazy lub klucza krypto - tworzenie od zera
     if not db_data or not db_data.get("crypto"):
@@ -88,6 +89,11 @@ def main():
             },
             "ciphertext": encode_to_base64(new_ciphertext)
         }
+        if was_modified:
+            try:
+                create_backup(DB_FILE)
+            except OSError as e:
+                print(f"Nie udalo sie utworzyc kopii zapasowej bazy danych ({e})")
 
         if save_database(DB_FILE, output_data):
             print("zapisano hasla poprawnie")
@@ -109,6 +115,7 @@ def main():
                 password = input("podaj haslo do serwisu: ")
 
                 vault.append({"service": service, "login": login, "password": password})
+                was_modified = True
                 print("dodanie do RAM")
 
 
